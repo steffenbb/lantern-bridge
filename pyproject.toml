@@ -1,7 +1,7 @@
 [project]
-name = "silo-track-bridge"
+name = "lantern-bridge"
 version = "0.1.0"
-description = "Relays Silo realtime watch events to SiloTrack"
+description = "Relays Silo realtime watch events to Lantern Track"
 requires-python = ">=3.12"
 license = "AGPL-3.0-or-later"
 license-files = ["LICENSE"]

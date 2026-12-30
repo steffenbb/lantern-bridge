@@ -1,4 +1,4 @@
-"""A fake server that plays both Silo and SiloTrack."""
+"""A fake server that plays both Silo and Lantern Track."""
 
 import asyncio
 
@@ -9,7 +9,7 @@ from aiohttp import web
 from aiohttp.test_utils import TestServer
 
 from bridge.config import Config
-from bridge.silotrack import SiloTrack, SiloUser
+from bridge.lantern_track import LanternTrack, SiloUser
 
 SECRET = "bridge-secret"  # noqa: S105
 
@@ -151,7 +151,7 @@ async def session():
 @pytest.fixture
 def config(server):
     return Config(
-        silotrack_url=str(server.make_url("")).rstrip("/"),
+        lantern_track_url=str(server.make_url("")).rstrip("/"),
         bridge_secret=SECRET,
         users_refresh_seconds=0.05,
         fallback_sync_seconds=0.02,
@@ -163,8 +163,8 @@ def config(server):
 
 
 @pytest.fixture
-def silotrack(session, config):
-    return SiloTrack(session, config.silotrack_url, config.bridge_secret)
+def lantern_track(session, config):
+    return LanternTrack(session, config.lantern_track_url, config.bridge_secret)
 
 
 @pytest.fixture

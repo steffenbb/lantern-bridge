@@ -1,4 +1,4 @@
-"""The SiloTrack endpoints the bridge calls, guarded by the shared secret."""
+"""The Lantern Track endpoints the bridge calls, guarded by the shared secret."""
 
 import asyncio
 import logging
@@ -30,7 +30,7 @@ def _require_int_id(user_id):
 
 @dataclass(frozen=True)
 class SiloUser:
-    """A SiloTrack user with a Silo connection."""
+    """A Lantern Track user with a Silo connection."""
 
     user_id: int
     username: str
@@ -44,11 +44,11 @@ class SiloUser:
         return (self.silo_url, self.api_key, self.profile_id)
 
 
-class SiloTrack:
-    """Client for SiloTrack's /bridge/silo endpoints."""
+class LanternTrack:
+    """Client for Lantern Track's /bridge/silo endpoints."""
 
     def __init__(self, session, base_url, secret, *, http_semaphore=None):
-        """Remember where SiloTrack is and how to authenticate."""
+        """Remember where Lantern Track is and how to authenticate."""
         self.session = session
         self.base_url = base_url
         self.headers = {"Authorization": f"Bearer {secret}"}
@@ -64,10 +64,13 @@ class SiloTrack:
     def _check_status(self, response, label):
         if response.status in (HTTP_TOO_MANY_REQUESTS, HTTP_SERVICE_UNAVAILABLE):
             retry_after = parse_retry_after(response.headers.get("Retry-After"))
-            msg = f"SiloTrack {label} returned HTTP {response.status}"
+            msg = f"Lantern Track {label} returned HTTP {response.status}"
             raise RateLimitedError(msg, status=response.status, retry_after=retry_after)
         if HTTP_REDIRECT_MIN <= response.status < HTTP_REDIRECT_MAX:
-            msg = f"Unexpected redirect from SiloTrack {label} (HTTP {response.status})"
+            msg = (
+                f"Unexpected redirect from Lantern Track {label} "
+                f"(HTTP {response.status})"
+            )
             raise aiohttp.ClientError(msg)
         response.raise_for_status()
 
@@ -86,14 +89,14 @@ class SiloTrack:
             try:
                 body = await response.json()
             except ValueError as exc:
-                msg = f"Malformed JSON from SiloTrack /users: {exc}"
+                msg = f"Malformed JSON from Lantern Track /users: {exc}"
                 raise aiohttp.ClientError(msg) from exc
         if (
             not isinstance(body, dict)
             or not isinstance(body.get("silo_url"), str)
             or not isinstance(body.get("users"), list)
         ):
-            msg = "Unexpected payload shape from SiloTrack /users"
+            msg = "Unexpected payload shape from Lantern Track /users"
             raise aiohttp.ClientError(msg)
         silo_url = body["silo_url"].rstrip("/")
         users = []
@@ -112,11 +115,13 @@ class SiloTrack:
                     )
                 )
             except (KeyError, TypeError, aiohttp.ClientError) as exc:
-                logger.warning("Skipping malformed user entry from SiloTrack: %s", exc)
+                logger.warning(
+                    "Skipping malformed user entry from Lantern Track: %s", exc
+                )
         return users
 
     async def relay(self, user_id, events):
-        """Hand realtime events to SiloTrack, which records them."""
+        """Hand realtime events to Lantern Track, which records them."""
         uid = _require_int_id(user_id)
         async with (
             self.http_semaphore,
@@ -131,7 +136,7 @@ class SiloTrack:
             self._check_status(response, "/events")
 
     async def request_sync(self, user_id):
-        """Ask SiloTrack to catch the user up from Silo's history."""
+        """Ask Lantern Track to catch the user up from Silo's history."""
         uid = _require_int_id(user_id)
         async with (
             self.http_semaphore,

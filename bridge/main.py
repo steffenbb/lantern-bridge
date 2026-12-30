@@ -13,7 +13,7 @@ from aiohttp import web
 
 from bridge import silo
 from bridge.config import Config
-from bridge.silotrack import HTTP_CONCURRENCY_LIMIT, SiloTrack
+from bridge.lantern_track import HTTP_CONCURRENCY_LIMIT, LanternTrack
 from bridge.worker import UserWorker
 
 logger = logging.getLogger(__name__)
@@ -28,17 +28,17 @@ def _is_authorized(request, secret):
 
 
 class Supervisor:
-    """Starts, restarts and stops user workers as SiloTrack's list changes."""
+    """Starts, restarts and stops user workers as Lantern Track's list changes."""
 
-    def __init__(self, config, session, silotrack, *, http_semaphore=None):
+    def __init__(self, config, session, lantern_track, *, http_semaphore=None):
         """Start with no workers."""
         self.config = config
         self.session = session
-        self.silotrack = silotrack
+        self.lantern_track = lantern_track
         self.http_semaphore = (
             http_semaphore
             if http_semaphore is not None
-            else getattr(silotrack, "http_semaphore", None)
+            else getattr(lantern_track, "http_semaphore", None)
             or asyncio.Semaphore(HTTP_CONCURRENCY_LIMIT)
         )
         self.workers = {}  # user_id -> (worker, task)
@@ -48,7 +48,7 @@ class Supervisor:
     async def refresh(self):
         """Bring the set of workers in line with the connected users."""
         try:
-            users = await self.silotrack.connected_users()
+            users = await self.lantern_track.connected_users()
         except (
             aiohttp.ClientError,
             TimeoutError,
@@ -107,7 +107,7 @@ class Supervisor:
             delay = (
                 (idx + random.random()) * slot_size if apply_stagger else 0.0  # noqa: S311
             )
-            worker = UserWorker(user, self.session, self.silotrack, self.config)
+            worker = UserWorker(user, self.session, self.lantern_track, self.config)
             worker._http_semaphore = self.http_semaphore
             task = asyncio.create_task(
                 worker.run(startup_delay=delay), name=f"user-{user_id}"
@@ -144,7 +144,7 @@ class Supervisor:
         modes = [worker.mode for worker, _ in self.workers.values()]
         payload = {
             "ok": self.last_refresh_ok,
-            "silotrack_reachable": self.last_refresh_ok,
+            "lantern_track_reachable": self.last_refresh_ok,
             "users_total": len(modes),
             "users_connected": sum(1 for mode in modes if mode == "realtime"),
             "users_polling": sum(1 for mode in modes if mode == "polling"),
@@ -190,9 +190,9 @@ async def main():
         supervisor = Supervisor(
             config,
             session,
-            SiloTrack(
+            LanternTrack(
                 session,
-                config.silotrack_url,
+                config.lantern_track_url,
                 config.bridge_secret,
                 http_semaphore=http_semaphore,
             ),

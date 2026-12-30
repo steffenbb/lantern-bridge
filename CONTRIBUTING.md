@@ -1,14 +1,14 @@
-# Contributing to silo-track-bridge
+# Contributing to Lantern Bridge
 
-Thanks for helping out. silo-track-bridge is a small companion service to
-[SiloTrack](https://github.com/steffenbb/silotrack), so changes here should
-keep it small, predictable and easy to run next to SiloTrack.
+Thanks for helping out. Lantern Bridge (`lantern-bridge`) is a small companion service to
+[Lantern Track](https://github.com/steffenbb/lantern-track), so changes here should
+keep it small, predictable and easy to run next to Lantern Track.
 
 ## Where to start
 
 - **Bugs and feature requests:** open an issue using one of the templates.
 - **Questions and ideas:** use
-  [SiloTrack Discussions](https://github.com/steffenbb/silotrack/discussions).
+  [Lantern Track Discussions](https://github.com/steffenbb/lantern-track/discussions).
 - **Security issues:** do not open a public issue. Follow [SECURITY.md](SECURITY.md).
 - **Bigger changes:** open an issue first so the approach can be agreed on
   before you spend time on it.
@@ -33,11 +33,11 @@ CI runs these on every pull request, and they must pass before a merge:
 ```
 
 The tests run the bridge against a fake server that plays both Silo and
-SiloTrack (see `tests/conftest.py`), so they need no network access or
+Lantern Track (see `tests/conftest.py`), so they need no network access or
 real accounts. CI also checks that the Docker image builds:
 
 ```sh
-docker build -t silo-track-bridge .
+docker build -t lantern-bridge .
 ```
 
 ## Pull requests

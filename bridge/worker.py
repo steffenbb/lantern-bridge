@@ -28,7 +28,7 @@ HTTP_CLIENT_ERROR_MIN = 400
 HTTP_CLIENT_ERROR_MAX = 500
 RETRYABLE_CLIENT_STATUSES = (408, 429)
 
-# Shown on the user's SiloTrack Integrations page (the UI is Danish).
+# Shown on the user's Lantern Track Integrations page (the UI is Danish).
 KEY_REJECTED_MESSAGE = (
     "Silo afviste API-nøglen. "
     "Afbryd forbindelsen, og forbind Silo igen med en ny nøgle."
@@ -65,13 +65,13 @@ def _coalesce_events(events):
 
 
 class UserWorker:
-    """Keeps one user's Silo watches flowing into SiloTrack."""
+    """Keeps one user's Silo watches flowing into Lantern Track."""
 
-    def __init__(self, user, session, silotrack, config):
+    def __init__(self, user, session, lantern_track, config):
         """Prepare the worker; run() does the work."""
         self.user = user
         self.session = session
-        self.silotrack = silotrack
+        self.lantern_track = lantern_track
         self.config = config
         self.mode = "starting"
         self.last_event_at = None
@@ -83,7 +83,7 @@ class UserWorker:
         self._relay_task = None
         self._sync_task = None
         self._last_session_stable = False
-        self._http_semaphore = getattr(silotrack, "http_semaphore", None)
+        self._http_semaphore = getattr(lantern_track, "http_semaphore", None)
         self._rate_limit_state = silo.get_rate_limit_state(session)
 
     def _initial_backoff(self):
@@ -315,7 +315,7 @@ class UserWorker:
             )
 
     async def _poll(self, duration):
-        """Ask SiloTrack to catch up regularly for a while."""
+        """Ask Lantern Track to catch up regularly for a while."""
         self.mode = "polling"
         await self._report("")
         if self.config.fallback_sync_seconds <= 0:
@@ -334,7 +334,7 @@ class UserWorker:
 
     async def _request_sync(self):
         try:
-            await self.silotrack.request_sync(self.user.user_id)
+            await self.lantern_track.request_sync(self.user.user_id)
         except silo.RateLimitedError as exc:
             logger.warning(
                 "Sync request for %s rate-limited (HTTP %s): %s",
@@ -355,7 +355,7 @@ class UserWorker:
         try:
             self._relay_queue.put_nowait(events)
         except asyncio.QueueFull:
-            # SiloTrack's periodic sync picks the watch up later.
+            # Lantern Track's periodic sync picks the watch up later.
             logger.warning(
                 "Relay queue full for %s; dropping %d event(s)",
                 self.user.username,
@@ -393,7 +393,7 @@ class UserWorker:
         self.last_event_at = time.time()
         for attempt in range(RELAY_MAX_ATTEMPTS):
             try:
-                await self.silotrack.relay(self.user.user_id, events)
+                await self.lantern_track.relay(self.user.user_id, events)
             except (aiohttp.ClientError, TimeoutError) as exc:
                 logger.warning("Relay for %s failed: %s", self.user.username, exc)
                 if (
@@ -412,11 +412,11 @@ class UserWorker:
                     await _sleep(delay)
             else:
                 return
-        # SiloTrack's periodic sync picks the watch up later.
+        # Lantern Track's periodic sync picks the watch up later.
         logger.error("Dropped %d event(s) for %s", len(events), self.user.username)
 
     async def _report(self, error):
-        if error != self._reported_error and await self.silotrack.report(
+        if error != self._reported_error and await self.lantern_track.report(
             self.user.user_id, error=error
         ):
             self._reported_error = error

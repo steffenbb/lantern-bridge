@@ -6,7 +6,7 @@ Please **do not** report security vulnerabilities in public issues,
 discussions or pull requests.
 
 Report them privately through GitHub's security advisories:
-**<https://github.com/steffenbb/silo-track-bridge/security/advisories/new>**
+**<https://github.com/steffenbb/lantern-bridge/security/advisories/new>**
 
 Please include:
 
@@ -24,5 +24,5 @@ Only the latest version on the `main` branch gets security fixes.
 ## Scope
 
 This repository covers the bridge service only. Report vulnerabilities in
-SiloTrack itself at
-<https://github.com/steffenbb/silotrack/security/advisories/new>.
+Lantern Track itself at
+<https://github.com/steffenbb/lantern-track/security/advisories/new>.

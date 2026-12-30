@@ -19,10 +19,10 @@ async def run_for(coroutine, seconds):
 
 
 async def test_realtime_relays_events_and_reconnects(
-    world, session, silotrack, config, user
+    world, session, lantern_track, config, user
 ):
-    """Events reach SiloTrack, and a lifetime close leads to a new ticket."""
-    worker = UserWorker(user, session, silotrack, config)
+    """Events reach LanternTrack, and a lifetime close leads to a new ticket."""
+    worker = UserWorker(user, session, lantern_track, config)
 
     await run_for(worker.run(), 0.5)
 
@@ -34,11 +34,11 @@ async def test_realtime_relays_events_and_reconnects(
 
 
 async def test_refused_realtime_falls_back_to_polling(
-    world, session, silotrack, config, user
+    world, session, lantern_track, config, user
 ):
-    """When Silo refuses tickets, SiloTrack is asked to sync regularly."""
+    """When Silo refuses tickets, LanternTrack is asked to sync regularly."""
     world.ticket_status = 403
-    worker = UserWorker(user, session, silotrack, config)
+    worker = UserWorker(user, session, lantern_track, config)
 
     await run_for(worker.run(), 0.3)
 
@@ -47,10 +47,10 @@ async def test_refused_realtime_falls_back_to_polling(
     assert world.relayed == []
 
 
-async def test_rejected_key_is_reported(world, session, silotrack, config, user):
+async def test_rejected_key_is_reported(world, session, lantern_track, config, user):
     """A key Silo refuses outright shows up as an error for the user."""
     world.ticket_status = 401
-    worker = UserWorker(user, session, silotrack, config)
+    worker = UserWorker(user, session, lantern_track, config)
 
     await run_for(worker.run(), 0.2)
 
@@ -58,10 +58,10 @@ async def test_rejected_key_is_reported(world, session, silotrack, config, user)
     assert world.statuses == [KEY_REJECTED_MESSAGE]
 
 
-async def test_deleted_key_closes_for_good(world, session, silotrack, config, user):
+async def test_deleted_key_closes_for_good(world, session, lantern_track, config, user):
     """A 4002 close means the key is gone; the user is told."""
     world.close_code = 4002
-    worker = UserWorker(user, session, silotrack, config)
+    worker = UserWorker(user, session, lantern_track, config)
 
     await run_for(worker.run(), 0.3)
 
@@ -70,10 +70,10 @@ async def test_deleted_key_closes_for_good(world, session, silotrack, config, us
     assert world.tickets_minted <= 3
 
 
-async def test_supervisor_follows_the_user_list(world, session, silotrack, config):
+async def test_supervisor_follows_the_user_list(world, session, lantern_track, config):
     """Workers start for new users, restart on a new key and stop on removal."""
     world.ticket_status = 403  # keep workers in the cheap polling mode
-    supervisor = Supervisor(config, session, silotrack)
+    supervisor = Supervisor(config, session, lantern_track)
 
     await supervisor.refresh()
     first_worker, _ = supervisor.workers[1]
@@ -93,13 +93,13 @@ async def test_supervisor_follows_the_user_list(world, session, silotrack, confi
 
 
 async def test_worker_survives_a_timeout_while_polling(
-    world, session, silotrack, config, user
+    world, session, lantern_track, config, user
 ):
-    """A timed-out sync request (SiloTrack restarting) must not end the worker."""
+    """A timed-out sync request (LanternTrack restarting) must not end the worker."""
     world.ticket_status = 403
-    worker = UserWorker(user, session, silotrack, config)
+    worker = UserWorker(user, session, lantern_track, config)
     calls = 0
-    real_request_sync = silotrack.request_sync
+    real_request_sync = lantern_track.request_sync
 
     async def flaky_request_sync(user_id):
         nonlocal calls
@@ -108,7 +108,7 @@ async def test_worker_survives_a_timeout_while_polling(
             raise TimeoutError
         await real_request_sync(user_id)
 
-    silotrack.request_sync = flaky_request_sync
+    lantern_track.request_sync = flaky_request_sync
     task = asyncio.create_task(worker.run())
     await asyncio.sleep(0.3)
 
@@ -119,10 +119,10 @@ async def test_worker_survives_a_timeout_while_polling(
         await task
 
 
-async def test_supervisor_restarts_a_dead_worker(world, session, silotrack, config):
+async def test_supervisor_restarts_a_dead_worker(world, session, lantern_track, config):
     """A worker task that ended is replaced on the next refresh."""
     world.ticket_status = 403
-    supervisor = Supervisor(config, session, silotrack)
+    supervisor = Supervisor(config, session, lantern_track)
     await supervisor.refresh()
     dead_worker, dead_task = supervisor.workers[1]
     dead_task.cancel()
@@ -145,16 +145,16 @@ async def test_secrets_omitted_from_repr(config, user):
     assert user.api_key not in repr(user)
 
 
-async def test_invalid_user_id_and_silo_url_rejected(session, silotrack, user):
+async def test_invalid_user_id_and_silo_url_rejected(session, lantern_track, user):
     """Non-int user_id and non-http(s) Silo URLs raise ClientError."""
     import aiohttp
 
     from bridge import silo
 
     with pytest.raises(aiohttp.ClientError):
-        await silotrack.relay("../admin", [])
+        await lantern_track.relay("../admin", [])
     with pytest.raises(aiohttp.ClientError):
-        await silotrack.request_sync(True)
+        await lantern_track.request_sync(True)
 
     bad_user = type(user)(
         user_id=1,
@@ -169,16 +169,18 @@ async def test_invalid_user_id_and_silo_url_rejected(session, silotrack, user):
         await silo.listen(session, user, "bad ticket\r\n", lambda _e: None)
 
 
-async def test_report_retries_after_transient_failure(session, silotrack, config, user):
+async def test_report_retries_after_transient_failure(
+    session, lantern_track, config, user
+):
     """A failed status report must not suppress future attempts to report the same error."""
-    worker = UserWorker(user, session, silotrack, config)
+    worker = UserWorker(user, session, lantern_track, config)
     calls = []
 
     async def flaky_report(user_id, *, error):
         calls.append(error)
         return len(calls) > 1
 
-    silotrack.report = flaky_report
+    lantern_track.report = flaky_report
     await worker._report("oops")
     assert worker._reported_error is None
     await worker._report("oops")
@@ -186,12 +188,12 @@ async def test_report_retries_after_transient_failure(session, silotrack, config
     assert calls == ["oops", "oops"]
 
 
-async def test_relay_does_not_retry_client_400(session, silotrack, config, user):
+async def test_relay_does_not_retry_client_400(session, lantern_track, config, user):
     """Non-retryable 4xx responses abort relay immediately without sleeping."""
     import aiohttp
     from yarl import URL
 
-    worker = UserWorker(user, session, silotrack, config)
+    worker = UserWorker(user, session, lantern_track, config)
     attempts = 0
     req_info = aiohttp.RequestInfo(
         url=URL("http://example.invalid/events"), method="POST", headers={}
@@ -204,13 +206,13 @@ async def test_relay_does_not_retry_client_400(session, silotrack, config, user)
             request_info=req_info, history=(), status=400, message="Bad Request"
         )
 
-    silotrack.relay = bad_request
+    lantern_track.relay = bad_request
     await worker._relay([{"type": "event"}])
     assert attempts == 1
 
 
 async def test_health_endpoint_gates_per_user_details(
-    world, session, silotrack, config
+    world, session, lantern_track, config
 ):
     """GET / omits usernames without Bearer auth and includes them with Bearer auth."""
     import json
@@ -220,7 +222,7 @@ async def test_health_endpoint_gates_per_user_details(
     from bridge.main import build_health_app
 
     world.ticket_status = 403
-    supervisor = Supervisor(config, session, silotrack)
+    supervisor = Supervisor(config, session, lantern_track)
     await supervisor.refresh()
     health_server = TestServer(build_health_app(supervisor))
     await health_server.start_server()
@@ -231,7 +233,7 @@ async def test_health_endpoint_gates_per_user_details(
             assert resp.status == 200
             body = await resp.json()
         assert body["ok"] is True
-        assert body["silotrack_reachable"] is True
+        assert body["lantern_track_reachable"] is True
         assert body["users_total"] == 1
         assert "users_connected" in body
         assert "users_polling" in body
@@ -264,7 +266,7 @@ async def test_health_endpoint_gates_per_user_details(
 
 
 async def test_rapid_and_unexpected_ws_disconnects_backoff(
-    monkeypatch, session, silotrack, config, user
+    monkeypatch, session, lantern_track, config, user
 ):
     """Rapid 4003 and unexpected close codes trigger exponential jittered backoff."""
     from dataclasses import replace
@@ -297,7 +299,7 @@ async def test_rapid_and_unexpected_ws_disconnects_backoff(
     monkeypatch.setattr(silo, "listen", fake_listen)
     monkeypatch.setattr(worker_mod, "_sleep", fake_sleep)
 
-    worker = UserWorker(user, session, silotrack, fast_config)
+    worker = UserWorker(user, session, lantern_track, fast_config)
     with contextlib.suppress(asyncio.CancelledError):
         await worker.run()
 
@@ -308,7 +310,7 @@ async def test_rapid_and_unexpected_ws_disconnects_backoff(
 
 
 async def test_stable_planned_close_uses_short_jittered_delay(
-    monkeypatch, session, silotrack, config, user
+    monkeypatch, session, lantern_track, config, user
 ):
     """A planned 4003 close after >= STABLE_SESSION_SECONDS resets backoff and jitters 1-5s."""
     from dataclasses import replace
@@ -342,7 +344,7 @@ async def test_stable_planned_close_uses_short_jittered_delay(
     monkeypatch.setattr(silo, "listen", fake_listen)
     monkeypatch.setattr(worker_mod, "_sleep", fake_sleep)
 
-    worker = UserWorker(user, session, silotrack, prod_backoff_config)
+    worker = UserWorker(user, session, lantern_track, prod_backoff_config)
     with contextlib.suppress(asyncio.CancelledError):
         await worker.run()
 
@@ -352,9 +354,9 @@ async def test_stable_planned_close_uses_short_jittered_delay(
 
 
 async def test_relay_queue_does_not_block_ws_reading(
-    world, session, silotrack, config, user
+    world, session, lantern_track, config, user
 ):
-    """Slow SiloTrack relays run in the background queue without blocking WS reads."""
+    """Slow LanternTrack relays run in the background queue without blocking WS reads."""
     event_one = world.events_to_send[0]
     event_two = {
         **event_one,
@@ -367,7 +369,7 @@ async def test_relay_queue_does_not_block_ws_reading(
     both_queued_while_blocked = False
     delivered = []
 
-    worker = UserWorker(user, session, silotrack, config)
+    worker = UserWorker(user, session, lantern_track, config)
 
     async def slow_relay(_user_id, events):
         nonlocal both_queued_while_blocked
@@ -376,7 +378,7 @@ async def test_relay_queue_does_not_block_ws_reading(
             await release_relay.wait()
         delivered.extend(events)
 
-    silotrack.relay = slow_relay
+    lantern_track.relay = slow_relay
     task = asyncio.create_task(worker.run())
     try:
         await asyncio.wait_for(first_started.wait(), timeout=2.0)
@@ -406,7 +408,7 @@ async def test_relay_queue_does_not_block_ws_reading(
 
 
 async def test_realtime_connects_before_requesting_sync(
-    monkeypatch, session, silotrack, config, user
+    monkeypatch, session, lantern_track, config, user
 ):
     """request_sync runs only after ws_connect succeeds, and not if ws_connect fails."""
     import aiohttp
@@ -431,10 +433,10 @@ async def test_realtime_connects_before_requesting_sync(
 
     monkeypatch.setattr(silo, "mint_ticket", fake_mint_ticket)
     monkeypatch.setattr(silo, "listen", failing_listen)
-    silotrack.request_sync = fake_request_sync
-    silotrack.report = fake_report
+    lantern_track.request_sync = fake_request_sync
+    lantern_track.report = fake_report
 
-    worker = UserWorker(user, session, silotrack, config)
+    worker = UserWorker(user, session, lantern_track, config)
     with pytest.raises(aiohttp.ClientError):
         await worker._realtime()
     assert order == ["mint_ticket", "ws_connect_fail"]
@@ -456,7 +458,7 @@ async def test_realtime_connects_before_requesting_sync(
 
 
 async def test_allow_redirects_false_and_ws_max_msg_size(
-    world, session, silotrack, config, user
+    world, session, lantern_track, config, user
 ):
     """API calls pass allow_redirects=False (rejecting 3xx) and WS uses 256 KiB cap."""
     import aiohttp
@@ -464,7 +466,7 @@ async def test_allow_redirects_false_and_ws_max_msg_size(
     from aiohttp.test_utils import TestServer
 
     from bridge import silo
-    from bridge.silotrack import SiloTrack
+    from bridge.lantern_track import LanternTrack
 
     recorded = []
     real_get = session.get
@@ -487,10 +489,10 @@ async def test_allow_redirects_false_and_ws_max_msg_size(
     session.post = spy_post
     session.ws_connect = spy_ws_connect
 
-    await silotrack.connected_users()
-    await silotrack.relay(1, [])
-    await silotrack.request_sync(1)
-    await silotrack.report(1, error="")
+    await lantern_track.connected_users()
+    await lantern_track.relay(1, [])
+    await lantern_track.request_sync(1)
+    await lantern_track.report(1, error="")
     ticket = await silo.mint_ticket(session, user)
     await silo.listen(session, user, ticket, lambda _events: asyncio.sleep(0))
 
@@ -512,7 +514,7 @@ async def test_allow_redirects_false_and_ws_max_msg_size(
     await redirect_server.start_server()
     try:
         base = str(redirect_server.make_url("")).rstrip("/")
-        redirect_client = SiloTrack(session, base, config.bridge_secret)
+        redirect_client = LanternTrack(session, base, config.bridge_secret)
         with pytest.raises(aiohttp.ClientError):
             await redirect_client.connected_users()
         redirect_user = type(user)(
@@ -533,6 +535,11 @@ async def test_config_defaults_and_fallback_zero(monkeypatch):
     from bridge.config import Config
 
     for var in (
+        "LANTERN_TRACK_URL",
+        "SILOTRACK_URL",
+        "YAMTRACK_URL",
+        "LANTERN_BRIDGE_SECRET",
+        "SILO_BRIDGE_SECRET",
         "USERS_REFRESH_SECONDS",
         "FALLBACK_SYNC_SECONDS",
         "REALTIME_RETRY_SECONDS",
@@ -541,10 +548,12 @@ async def test_config_defaults_and_fallback_zero(monkeypatch):
         "STARTUP_STAGGER_SECONDS",
     ):
         monkeypatch.delenv(var, raising=False)
-    monkeypatch.setenv("SILOTRACK_URL", "http://silotrack:8000")
-    monkeypatch.setenv("SILO_BRIDGE_SECRET", "s3cr3t")
+    monkeypatch.setenv("LANTERN_TRACK_URL", "http://lantern-track:8000")
+    monkeypatch.setenv("LANTERN_BRIDGE_SECRET", "s3cr3t")
 
     cfg = Config.from_env()
+    assert cfg.lantern_track_url == "http://lantern-track:8000"
+    assert cfg.bridge_secret == "s3cr3t"  # noqa: S105
     assert cfg.users_refresh_seconds == 300
     assert cfg.fallback_sync_seconds == 900
     assert cfg.min_sync_cooldown_seconds == 300
@@ -559,6 +568,38 @@ async def test_config_defaults_and_fallback_zero(monkeypatch):
     assert cfg_zero.startup_stagger_seconds == 0
 
 
+async def test_config_legacy_env_fallbacks(monkeypatch):
+    """Config.from_env falls back to SILOTRACK_URL, YAMTRACK_URL, and SILO_BRIDGE_SECRET."""
+    from bridge.config import Config
+
+    for var in (
+        "LANTERN_TRACK_URL",
+        "SILOTRACK_URL",
+        "YAMTRACK_URL",
+        "LANTERN_BRIDGE_SECRET",
+        "SILO_BRIDGE_SECRET",
+    ):
+        monkeypatch.delenv(var, raising=False)
+
+    monkeypatch.setenv("SILOTRACK_URL", "http://legacy-silotrack:8000/")
+    monkeypatch.setenv("SILO_BRIDGE_SECRET", "legacy-secret")
+    cfg = Config.from_env()
+    assert cfg.lantern_track_url == "http://legacy-silotrack:8000"
+    assert cfg.bridge_secret == "legacy-secret"  # noqa: S105
+
+    monkeypatch.delenv("SILOTRACK_URL")
+    monkeypatch.setenv("YAMTRACK_URL", "http://legacy-yamtrack:8000/")
+    cfg_yam = Config.from_env()
+    assert cfg_yam.lantern_track_url == "http://legacy-yamtrack:8000"
+    assert cfg_yam.bridge_secret == "legacy-secret"  # noqa: S105
+
+    monkeypatch.setenv("LANTERN_TRACK_URL", "http://lantern:8000")
+    monkeypatch.setenv("LANTERN_BRIDGE_SECRET", "lantern-secret")
+    cfg_primary = Config.from_env()
+    assert cfg_primary.lantern_track_url == "http://lantern:8000"
+    assert cfg_primary.bridge_secret == "lantern-secret"  # noqa: S105
+
+
 async def test_fallback_sync_zero_disables_bridge_polling_syncs(
     monkeypatch, world, session, config, user
 ):
@@ -566,7 +607,7 @@ async def test_fallback_sync_zero_disables_bridge_polling_syncs(
     from dataclasses import replace
 
     from bridge import worker as worker_mod
-    from bridge.silotrack import SiloTrack
+    from bridge.lantern_track import LanternTrack
 
     world.ticket_status = 403
     no_poll_config = replace(
@@ -580,8 +621,8 @@ async def test_fallback_sync_zero_disables_bridge_polling_syncs(
 
     monkeypatch.setattr(worker_mod, "_sleep", fake_sleep)
 
-    client = SiloTrack(
-        session, no_poll_config.silotrack_url, no_poll_config.bridge_secret
+    client = LanternTrack(
+        session, no_poll_config.lantern_track_url, no_poll_config.bridge_secret
     )
     worker = UserWorker(user, session, client, no_poll_config)
     with contextlib.suppress(asyncio.CancelledError):
@@ -594,7 +635,7 @@ async def test_fallback_sync_zero_disables_bridge_polling_syncs(
 
 
 async def test_clean_4003_reconnect_skips_sync_when_downtime_short(
-    monkeypatch, session, silotrack, config, user
+    monkeypatch, session, lantern_track, config, user
 ):
     """Clean <10s 4003 rotations skip _schedule_sync even when cooldown is 0."""
     from dataclasses import replace
@@ -623,11 +664,11 @@ async def test_clean_4003_reconnect_skips_sync_when_downtime_short(
 
     monkeypatch.setattr(silo, "mint_ticket", fake_mint_ticket)
     monkeypatch.setattr(silo, "listen", fake_listen)
-    silotrack.report = fake_report
-    silotrack.request_sync = fake_request_sync
+    lantern_track.report = fake_report
+    lantern_track.request_sync = fake_request_sync
 
     worker = UserWorker(
-        user, session, silotrack, replace(config, min_sync_cooldown_seconds=0)
+        user, session, lantern_track, replace(config, min_sync_cooldown_seconds=0)
     )
     # First connect -> syncs.
     await worker._realtime()
@@ -648,7 +689,7 @@ async def test_clean_4003_reconnect_skips_sync_when_downtime_short(
 
 
 async def test_sync_cooldown_skips_reconnect_sync_until_elapsed(
-    monkeypatch, session, silotrack, config, user
+    monkeypatch, session, lantern_track, config, user
 ):
     """Non-4003 disconnects skip _schedule_sync while within MIN_SYNC_COOLDOWN_SECONDS."""
     from dataclasses import replace
@@ -677,11 +718,11 @@ async def test_sync_cooldown_skips_reconnect_sync_until_elapsed(
 
     monkeypatch.setattr(silo, "mint_ticket", fake_mint_ticket)
     monkeypatch.setattr(silo, "listen", fake_listen)
-    silotrack.report = fake_report
-    silotrack.request_sync = fake_request_sync
+    lantern_track.report = fake_report
+    lantern_track.request_sync = fake_request_sync
 
     worker = UserWorker(
-        user, session, silotrack, replace(config, min_sync_cooldown_seconds=300)
+        user, session, lantern_track, replace(config, min_sync_cooldown_seconds=300)
     )
     await worker._realtime()
     await worker.stop()
@@ -701,7 +742,7 @@ async def test_sync_cooldown_skips_reconnect_sync_until_elapsed(
 
 
 async def test_60s_session_does_not_reset_backoff(
-    monkeypatch, session, silotrack, config, user
+    monkeypatch, session, lantern_track, config, user
 ):
     """STABLE_SESSION_SECONDS=300 prevents 60-90s proxy drops from resetting backoff."""
     from dataclasses import replace
@@ -738,7 +779,7 @@ async def test_60s_session_does_not_reset_backoff(
     monkeypatch.setattr(worker_mod, "_sleep", fake_sleep)
 
     worker = UserWorker(
-        user, session, silotrack, replace(config, max_backoff_seconds=300.0)
+        user, session, lantern_track, replace(config, max_backoff_seconds=300.0)
     )
     with contextlib.suppress(asyncio.CancelledError):
         await worker.run()
@@ -749,7 +790,7 @@ async def test_60s_session_does_not_reset_backoff(
 
 
 async def test_startup_stagger_spreads_workers(
-    monkeypatch, world, session, silotrack, config
+    monkeypatch, world, session, lantern_track, config
 ):
     """Supervisor spreads startup delays across STARTUP_STAGGER_SECONDS."""
     from dataclasses import replace
@@ -773,7 +814,7 @@ async def test_startup_stagger_spreads_workers(
     monkeypatch.setattr(UserWorker, "run", fake_run)
 
     staggered_config = replace(config, startup_stagger_seconds=30.0)
-    supervisor = Supervisor(staggered_config, session, silotrack)
+    supervisor = Supervisor(staggered_config, session, lantern_track)
     await supervisor.refresh()
     await asyncio.sleep(0)
     await supervisor.stop_all()
@@ -785,7 +826,9 @@ async def test_startup_stagger_spreads_workers(
     assert max(recorded_delays) - min(recorded_delays) > 12.0
 
 
-async def test_event_batching_and_progress_coalescing(session, silotrack, config, user):
+async def test_event_batching_and_progress_coalescing(
+    session, lantern_track, config, user
+):
     """_relay_loop drains up to 50 events and coalesces consecutive progress frames."""
 
     def _progress(content_id, pos, *, stopped=False, profile_id="p1"):
@@ -822,8 +865,8 @@ async def test_event_batching_and_progress_coalescing(session, silotrack, config
         if len(batches) >= 2:
             batch_received.set()
 
-    silotrack.relay = capture_relay
-    worker = UserWorker(user, session, silotrack, config)
+    lantern_track.relay = capture_relay
+    worker = UserWorker(user, session, lantern_track, config)
 
     # Queue 55 items BEFORE starting _relay_loop: first batch drains 50, second drains 5.
     # First 50 items:
@@ -878,7 +921,7 @@ async def test_silo_429_retry_after_and_shared_cooldown(
     """Silo 429 Retry-After is clamped 1..600, honored in backoff, and shared across workers."""
     from bridge import silo
     from bridge import worker as worker_mod
-    from bridge.silotrack import SiloTrack, SiloUser
+    from bridge.lantern_track import LanternTrack, SiloUser
 
     assert silo.parse_retry_after(None) is None
     assert silo.parse_retry_after("") is None
@@ -902,7 +945,7 @@ async def test_silo_429_retry_after_and_shared_cooldown(
 
     monkeypatch.setattr(worker_mod, "_sleep", fake_worker_sleep)
 
-    client = SiloTrack(session, config.silotrack_url, config.bridge_secret)
+    client = LanternTrack(session, config.lantern_track_url, config.bridge_secret)
     worker_a = UserWorker(user, session, client, config)
     with contextlib.suppress(asyncio.CancelledError):
         await worker_a.run()
@@ -941,15 +984,15 @@ async def test_silo_429_retry_after_and_shared_cooldown(
     assert mint_called_at == [545.0]
 
 
-async def test_silotrack_503_retry_after_honored_in_relay(
+async def test_lantern_track_503_retry_after_honored_in_relay(
     monkeypatch, session, config, user
 ):
-    """SiloTrack 503 with Retry-After is honored by UserWorker._relay()."""
+    """LanternTrack 503 with Retry-After is honored by UserWorker._relay()."""
     from aiohttp import web
     from aiohttp.test_utils import TestServer
 
     from bridge import worker as worker_mod
-    from bridge.silotrack import SiloTrack
+    from bridge.lantern_track import LanternTrack
 
     relay_attempts = 0
     relay_sleeps = []
@@ -972,7 +1015,7 @@ async def test_silotrack_503_retry_after_honored_in_relay(
     await retry_server.start_server()
     try:
         base = str(retry_server.make_url("")).rstrip("/")
-        retry_client = SiloTrack(session, base, config.bridge_secret)
+        retry_client = LanternTrack(session, base, config.bridge_secret)
         relay_worker = UserWorker(user, session, retry_client, config)
         await relay_worker._relay([{"type": "event"}])
     finally:
@@ -988,7 +1031,7 @@ async def test_http_semaphore_gates_http_calls(session, config, user):
     from aiohttp.test_utils import TestServer
 
     from bridge import silo
-    from bridge.silotrack import SiloTrack, SiloUser
+    from bridge.lantern_track import LanternTrack, SiloUser
 
     in_flight = 0
     max_in_flight = 0
@@ -1011,7 +1054,7 @@ async def test_http_semaphore_gates_http_calls(session, config, user):
     try:
         base = str(test_server.make_url("")).rstrip("/")
         sem = asyncio.Semaphore(2)
-        client = SiloTrack(session, base, config.bridge_secret, http_semaphore=sem)
+        client = LanternTrack(session, base, config.bridge_secret, http_semaphore=sem)
         local_user = SiloUser(
             user_id=1,
             username="alex",

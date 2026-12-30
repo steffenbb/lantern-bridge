@@ -22,8 +22,8 @@ Relevant bridge log lines (set `LOG_LEVEL=DEBUG` if you can).
 Remove API keys, secrets and usernames before posting.
 
 **Environment**
-- silo-track-bridge version or commit:
-- SiloTrack version:
+- lantern-bridge version or commit:
+- Lantern Track version:
 - Silo server version:
 - How it's deployed (Docker, compose, other):
 

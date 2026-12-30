@@ -58,4 +58,4 @@ jobs:
         with:
           context: .
           push: false
-          tags: silo-track-bridge:ci
+          tags: lantern-bridge:ci
